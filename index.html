@@ -66,7 +66,7 @@ function render(){
     const ed=btn('✎',()=>editCard(c),'tool');ed.style.right='8px';ed.ariaLabel='Edit';
     card.append(pin,ed);return card;
   }));
-  $('nav').append(btn('Sign out',()=>sb.auth.signOut({scope:'local'}).then(r=>r.error?alert(r.error.message):location.reload())));
+  $('nav').append(btn('Sign out',async()=>{try{await sb.auth.signOut({scope:'local'})}finally{Object.keys(localStorage).filter(k=>k.startsWith('sb-')).forEach(k=>localStorage.removeItem(k));location.reload()}}));
   $('nav').lastChild.title='Sign out';
   if(cat)$('grid').append(Object.assign(btn('＋',()=>editCard(),'card add'),{ariaLabel:'Add card'}));
 }
