@@ -12,12 +12,12 @@ body{background:radial-gradient(circle at 15% 0,#5c0b1d,transparent 55%),radial-
 main{flex:1;overflow:auto;padding:20px}
 nav{width:190px;flex:none;overflow:auto;padding:16px 10px;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
 header{display:flex;align-items:center;gap:10px;margin-bottom:16px}h1{margin:0;font:italic 600 28px Georgia,serif;overflow-wrap:anywhere}
-#editcat{padding:4px 10px;flex:none}#q{width:100%;max-width:420px;margin-bottom:16px}#q[hidden]{display:none}.card.add{display:grid;place-items:center;font-size:48px;font-weight:300;border:2px dashed var(--line);background:#ffffff08;color:var(--mute)}
+#editcat{padding:4px 10px;flex:none}#q{width:100%;max-width:420px;margin-bottom:16px}#q[hidden]{display:none}#zoom{display:flex;align-items:center;gap:10px;margin-bottom:16px;color:var(--mute)}#zoom[hidden]{display:none}#size{padding:0;accent-color:var(--a);width:200px;max-width:60%}.card.add{display:grid;place-items:center;font-size:48px;font-weight:300;border:2px dashed var(--line);background:#ffffff08;color:var(--mute)}
 button,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:12px;background:#ffffff0c;padding:10px 12px}
 button{cursor:pointer}button:disabled{opacity:.4}
 .on,.go{background:linear-gradient(120deg,var(--a),var(--b));border:0;font-weight:600}
 nav button{overflow-wrap:anywhere}
-#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,min(var(--size,150px),100%));gap:16px}
 .card{position:relative;aspect-ratio:3/4;border-radius:20px;overflow:hidden;border:1px solid var(--line);background:linear-gradient(150deg,#4a0d1b,#22070d);transition:.2s}
 .card:hover{transform:translateY(-4px);box-shadow:0 12px 32px #d92b4555}
 .card img{width:100%;height:100%;object-fit:cover}
@@ -29,16 +29,16 @@ nav button{overflow-wrap:anywhere}
 dialog{color:var(--text);background:#22090e;border:1px solid var(--line);border-radius:20px;width:min(92vw,400px)}
 dialog::backdrop{background:#0009}dialog div{display:flex;flex-direction:column;gap:10px}
 p{color:var(--mute)}
-@media(max-width:600px){nav{width:96px;padding:10px 6px;font-size:13px}nav button{padding:9px 4px}main{padding:12px}#grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}}
+@media(max-width:600px){nav{width:96px;padding:10px 6px;font-size:13px}nav button{padding:9px 4px}main{padding:12px}#grid{gap:10px}}
 </style></head><body>
-<main><header><h1 id="title">Muse Gallery</h1><button id="editcat" aria-label="Edit category" title="Edit category" hidden>✎</button></header><input id="q" type="search" aria-label="Search this category" placeholder="Search this category…" hidden><p id="msg">Loading your gallery…</p><div id="grid"></div></main>
+<main><header><h1 id="title">Muse Gallery</h1><button id="editcat" aria-label="Edit category" title="Edit category" hidden>✎</button></header><input id="q" type="search" aria-label="Search this category" placeholder="Search this category…" hidden><label id="zoom" hidden>Card size <input id="size" type="range" min="110" max="360" step="5"></label><p id="msg">Loading your gallery…</p><div id="grid"></div></main>
 <nav id="nav"></nav>
 <dialog id="dlg"><div id="box"></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-let col,assets,items=[],cur,urls={},sb;
+let col,assets,items=[],cur,urls={},signedAt={},last='',sb;
 function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const btn=(text,fn,cls='')=>el('button',{textContent:text,onclick:fn,className:cls});
@@ -52,7 +52,7 @@ function render(){
   $('title').textContent=cat?cat.name:'Muse Gallery';
   say(cat?'':'Create your first category with the “＋” button.');
   const cards=items.filter(i=>i.type==='card'&&i.cat===cur).sort((a,b)=>(b.pin-a.pin)||a.name.localeCompare(b.name));
-  $('q').hidden=!cat;$('q').oninput=render;
+  $('q').hidden=$('zoom').hidden=!cat;$('q').oninput=render;
   const q=$('q').value.trim().toLowerCase(),shown=cards.filter(c=>c.name.toLowerCase().includes(q));
   if(cat&&q&&!shown.length)say('No matches in this category.');
   $('grid').replaceChildren(...shown.map(c=>{
@@ -67,7 +67,6 @@ function render(){
     card.append(pin,ed);return card;
   }));
   $('nav').append(btn('Sign out',async()=>{try{await sb.auth.signOut({scope:'local'})}finally{Object.keys(localStorage).filter(k=>k.startsWith('sb-')).forEach(k=>localStorage.removeItem(k));location.reload()}}));
-  $('nav').lastChild.title='Sign out';
   if(cat)$('grid').append(Object.assign(btn('＋',()=>editCard(),'card add'),{ariaLabel:'Add card'}));
 }
 const strip=({id,...rest})=>rest;
@@ -114,10 +113,14 @@ const check=r=>{if(r.error)throw r.error;return r.data};
 async function load(){
   try{
     const rows=check(await sb.from('items').select('id,data'));
-    const paths=rows.map(r=>r.data.img).filter(Boolean);
-    if(paths.length)check(await sb.storage.from('images').createSignedUrls(paths,86400)).forEach((u,n)=>urls[paths[n]]=u.signedUrl);
+    rows.sort((x,y)=>x.id.localeCompare(y.id));
+    const stale=rows.map(r=>r.data.img).filter(p=>p&&!(Date.now()-signedAt[p]<82800000));
+    const next=JSON.stringify(rows);
+    if(next===last&&!stale.length)return;
+    if(stale.length)check(await sb.storage.from('images').createSignedUrls(stale,86400)).forEach((u,n)=>{urls[stale[n]]=u.signedUrl;signedAt[stale[n]]=Date.now()});
+    last=next;
     items=rows.map(r=>({...r.data,id:r.id}));render();
-  }catch(e){say('Could not load: '+e.message)}
+  }catch(e){last='';say('Could not load: '+e.message)}
 }
 async function start(uid){
   col={doc:id=>({
@@ -142,6 +145,10 @@ function login(){
   say('Sign in to see your gallery.');
   open(el('b',{textContent:'Sign in to Muse Gallery'}),email,pass,btn('Sign in',go,'go'),err);
 }
+const setSize=v=>{$('size').value=v;document.documentElement.style.setProperty('--size',v+'px')};
+let savedSize;try{savedSize=localStorage.getItem('muse-size')}catch{}
+setSize(savedSize||(innerWidth<=600?120:180));
+$('size').oninput=e=>{setSize(e.target.value);try{localStorage.setItem('muse-size',e.target.value)}catch{}};
 (async()=>{
   if(!window.supabase||SUPABASE_URL.includes('YOUR-')){say('Add your Supabase details to config.js, then reload.');return}
   sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
