@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Muse Gallery</title>
+<meta name="theme-color" content="#120508">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{color-scheme:dark;--bg:#120508;--panel:#24090f99;--line:#ff9aa826;--text:#fff0ee;--mute:#c99a9e;--a:#d92b45;--b:#7d0b24;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:radial-gradient(circle at 15% 0,#5c0b1d,transparent 55%),radial-gradient(circle at 90% 100%,#3d0714,transparent 55%),var(--bg);color:var(--text);font:15px system-ui,sans-serif;display:flex}
+main{flex:1;overflow:auto;padding:20px}
+nav{width:190px;flex:none;overflow:auto;padding:16px 10px;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+header{display:flex;align-items:center;gap:10px;margin-bottom:16px}h1{margin:0;font:italic 600 28px Georgia,serif;overflow-wrap:anywhere}
+#editcat{padding:4px 10px;flex:none}#q{width:100%;max-width:420px;margin-bottom:16px}#q[hidden]{display:none}.card.add{display:grid;place-items:center;font-size:48px;font-weight:300;border:2px dashed var(--line);background:#ffffff08;color:var(--mute)}
+button,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:12px;background:#ffffff0c;padding:10px 12px}
+button{cursor:pointer}button:disabled{opacity:.4}
+.on,.go{background:linear-gradient(120deg,var(--a),var(--b));border:0;font-weight:600}
+nav button{overflow-wrap:anywhere}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px}
+.card{position:relative;aspect-ratio:3/4;border-radius:20px;overflow:hidden;border:1px solid var(--line);background:linear-gradient(150deg,#4a0d1b,#22070d);transition:.2s}
+.card:hover{transform:translateY(-4px);box-shadow:0 12px 32px #d92b4555}
+.card img{width:100%;height:100%;object-fit:cover}
+.main{position:absolute;inset:0}
+.info{position:absolute;inset:auto 0 0;padding:40px 10px 10px;background:linear-gradient(transparent,#000d);pointer-events:none;color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;pointer-events:auto}
+.chips a{font-size:12px;color:#fff;text-decoration:none;background:#ffffff30;padding:4px 8px;border-radius:99px}
+.tool{position:absolute;top:8px;padding:4px 10px;background:#000a;color:#fff}
+dialog{color:var(--text);background:#22090e;border:1px solid var(--line);border-radius:20px;width:min(92vw,400px)}
+dialog::backdrop{background:#0009}dialog div{display:flex;flex-direction:column;gap:10px}
+p{color:var(--mute)}
+@media(max-width:600px){nav{width:96px;padding:10px 6px;font-size:13px}nav button{padding:9px 4px}main{padding:12px}#grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}}
+</style></head><body>
+<main><header><h1 id="title">Muse Gallery</h1><button id="editcat" aria-label="Edit category" title="Edit category" hidden>✎</button></header><input id="q" type="search" aria-label="Search this category" placeholder="Search this category…" hidden><p id="msg">Loading your gallery…</p><div id="grid"></div></main>
+<nav id="nav"></nav>
+<dialog id="dlg"><div id="box"></div></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let col,assets,items=[],cur,urls={},sb;
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const btn=(text,fn,cls='')=>el('button',{textContent:text,onclick:fn,className:cls});
+const say=t=>{$('msg').textContent=t};
+function render(){
+  const cats=items.filter(i=>i.type==='cat').sort((a,b)=>a.t-b.t);
+  if(!cats.some(c=>c.id===cur))cur=cats[0]?.id;
+  const cat=cats.find(c=>c.id===cur);
+  $('nav').replaceChildren(...cats.map(c=>btn(c.name,()=>{cur=c.id;$('q').value='';render()},c.id===cur?'on':'')),Object.assign(btn('＋',()=>editCat()),{ariaLabel:'New category',title:'New category'}));
+  $('editcat').hidden=!cat;$('editcat').onclick=()=>editCat(cat);
+  $('title').textContent=cat?cat.name:'Muse Gallery';
+  say(cat?'':'Create your first category with the “＋” button.');
+  const cards=items.filter(i=>i.type==='card'&&i.cat===cur).sort((a,b)=>(b.pin-a.pin)||a.name.localeCompare(b.name));
+  $('q').hidden=!cat;$('q').oninput=render;
+  const q=$('q').value.trim().toLowerCase(),shown=cards.filter(c=>c.name.toLowerCase().includes(q));
+  if(cat&&q&&!shown.length)say('No matches in this category.');
+  $('grid').replaceChildren(...shown.map(c=>{
+    const link=(l,text,cls)=>el('a',{href:l.url,target:'_blank',rel:'noopener noreferrer',textContent:text,className:cls||''});
+    const card=el('div',{className:'card'});
+    if(c.img)card.append(el('img',{src:urls[c.img]||'',alt:''}));
+    if(c.links[0]){const m=link(c.links[0],'','main');m.ariaLabel='Open '+c.name;card.append(m)}
+    const chips=el('div',{className:'chips'},...(c.links.length>1?c.links.map((l,n)=>link(l,l.label||'Link '+(n+1))):[]));
+    card.append(el('div',{className:'info'},el('b',{textContent:c.name}),chips));
+    const pin=btn(c.pin?'★':'☆',()=>save(c.id,{...strip(c),pin:!c.pin}),'tool');pin.style.left='8px';pin.ariaLabel='Pin';
+    const ed=btn('✎',()=>editCard(c),'tool');ed.style.right='8px';ed.ariaLabel='Edit';
+    card.append(pin,ed);return card;
+  }));
+  $('nav').append(btn('⎋',()=>sb.auth.signOut().then(()=>location.reload())));
+  $('nav').lastChild.title='Sign out';
+  if(cat)$('grid').append(Object.assign(btn('＋',()=>editCard(),'card add'),{ariaLabel:'Add card'}));
+}
+const strip=({id,...rest})=>rest;
+async function save(id,data){try{await col.doc(id).set(data);return true}catch(e){say('Could not save: '+e.message);return false}}
+function open(...kids){$('box').replaceChildren(...kids);$('dlg').showModal()}
+function remover(fn){let armed=false;const b=btn('Delete',()=>{if(!armed){armed=true;b.textContent='Tap again to delete';return}fn()});return b}
+function editCat(c){
+  const name=el('input',{value:c?.name||'',placeholder:'Category name, e.g. Artists'}),err=el('p');
+  const kids=[name,btn('Save',async()=>{if(!name.value.trim())return;const id=c?.id||newId();$('dlg').close();if(await save(id,{type:'cat',name:name.value.trim(),t:c?.t||Date.now()})){cur=id;render()}},'go')];
+  if(c)kids.push(remover(async()=>{if(items.some(i=>i.cat===c.id)){err.textContent='Delete or move its cards first.';return}$('dlg').close();try{await col.doc(c.id).delete()}catch(e){say(e.message)}}));
+  open(...kids,btn('Cancel',()=>$('dlg').close()),err);
+}
+async function shrink(file){
+  const bmp=await createImageBitmap(file),s=Math.min(1,900/Math.max(bmp.width,bmp.height));
+  const cv=el('canvas',{width:bmp.width*s,height:bmp.height*s});cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
+  return new Promise(r=>cv.toBlob(r,'image/jpeg',.85));
+}
+const drop=id=>{if(id&&assets)assets.delete(id).catch(()=>{})};
+function editCard(c){
+  const name=el('input',{value:c?.name||'',placeholder:'Name'});
+  const file=el('input',{type:'file',accept:'image/*',disabled:!assets});
+  const links=el('div'),err=el('p',{textContent:assets?'':'Picture uploads are unavailable here.'});
+  const row=(l={})=>links.append(el('div',{},el('input',{value:l.label||'',placeholder:'Label (e.g. Pixiv)'}),el('input',{value:l.url||'',placeholder:'Link'})));
+  (c?.links.length?c.links:[{}]).forEach(row);
+  const sel=el('select',{},...items.filter(i=>i.type==='cat').map(k=>el('option',{value:k.id,textContent:k.name,selected:k.id===(c?.cat||cur)})));
+  sel.style.cssText='padding:10px;border-radius:12px';
+  const ok=btn('Save',async()=>{
+    if(!name.value.trim()){err.textContent='Add a name.';return}
+    const list=[...links.children].map(r=>{const[a,b]=r.children;let u=b.value.trim();if(u&&!/^https?:\/\//i.test(u))u='https://'+u;return{label:a.value.trim(),url:u}}).filter(l=>l.url);
+    ok.disabled=true;err.textContent='Saving…';
+    try{
+      let img=c?.img||'';
+      if(file.files[0])img=(await assets.upload(await shrink(file.files[0]))).id;
+      await col.doc(c?.id||newId()).set({type:'card',cat:sel.value,name:name.value.trim(),img,links:list,pin:!!c?.pin});
+      if(c?.img&&c.img!==img)drop(c.img);
+      $('dlg').close();
+    }catch(e){err.textContent='Could not save: '+e.message;ok.disabled=false}
+  },'go');
+  const kids=[name,sel,el('label',{textContent:'Picture'}),file,el('label',{textContent:'Links (the first opens when you tap the card)'}),links,btn('＋ Another link',()=>row()),ok];
+  if(c)kids.push(remover(async()=>{try{await col.doc(c.id).delete();drop(c.img);$('dlg').close()}catch(e){err.textContent=e.message}}));
+  open(...kids,btn('Cancel',()=>$('dlg').close()),err);
+}
+const check=r=>{if(r.error)throw r.error;return r.data};
+async function load(){
+  try{
+    const rows=check(await sb.from('items').select('id,data'));
+    const paths=rows.map(r=>r.data.img).filter(Boolean);
+    if(paths.length)check(await sb.storage.from('images').createSignedUrls(paths,86400)).forEach((u,n)=>urls[paths[n]]=u.signedUrl);
+    items=rows.map(r=>({...r.data,id:r.id}));render();
+  }catch(e){say('Could not load: '+e.message)}
+}
+async function start(uid){
+  col={doc:id=>({
+    set:async data=>{check(await sb.from('items').upsert({id,data}));await load()},
+    delete:async()=>{check(await sb.from('items').delete().eq('id',id));await load()}
+  })};
+  assets={
+    upload:async blob=>{const id=uid+'/'+newId()+'.jpg';check(await sb.storage.from('images').upload(id,blob,{contentType:'image/jpeg'}));return{id}},
+    delete:async id=>check(await sb.storage.from('images').remove([id]))
+  };
+  await load();
+  sb.channel('items').on('postgres_changes',{event:'*',schema:'public',table:'items'},load).subscribe();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+}
+function login(){
+  const email=el('input',{type:'email',placeholder:'Email',autocomplete:'username'});
+  const pass=el('input',{type:'password',placeholder:'Password',autocomplete:'current-password'});
+  const err=el('p');
+  const go=async()=>{const r=await sb.auth.signInWithPassword({email:email.value.trim(),password:pass.value});if(r.error){err.textContent=r.error.message;return}$('dlg').close();start(r.data.user.id)};
+  pass.onkeydown=e=>{if(e.key==='Enter')go()};
+  $('dlg').oncancel=e=>e.preventDefault();
+  say('Sign in to see your gallery.');
+  open(el('b',{textContent:'Sign in to Muse Gallery'}),email,pass,btn('Sign in',go,'go'),err);
+}
+(async()=>{
+  if(!window.supabase||SUPABASE_URL.includes('YOUR-')){say('Add your Supabase details to config.js, then reload.');return}
+  sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+  const{data}=await sb.auth.getSession();
+  data.session?start(data.session.user.id):login();
+})();
+</script></body></html>
